@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Squad Leader</title>
+<style>body{margin:0;background:#0a0f14;color:#e8eef5;font-family:system-ui;display:flex;flex-direction:column;align-items:center}h1{padding:16px;margin:0}#canvas{width:400px;height:400px}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<h1>Squad Leader</h1>
+<canvas id="canvas" width="400" height="400"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const canvas=document.getElementById('canvas');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setSize(400,400);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x111820);
+const cam=new THREE.PerspectiveCamera(45,1,0.1,100); cam.position.set(2.5,2.5,2.5);
+const controls=new OrbitControls(cam,canvas);
+scene.add(new THREE.AmbientLight(0xffffff,0.6));
+const dl=new THREE.DirectionalLight(0xffffff,0.9); dl.position.set(3,5,2); scene.add(dl);
+const loader=new GLTFLoader();
+loader.load('soldier_leader.glb', gltf=>{
+  const m=gltf.scene;
+  const box=new THREE.Box3().setFromObject(m);
+  const size=box.getSize(new THREE.Vector3());
+  const center=box.getCenter(new THREE.Vector3());
+  m.position.sub(center);
+  const s=1.5/Math.max(size.x,size.y,size.z);
+  m.scale.setScalar(s);
+  scene.add(m);
+});
+function animate(){requestAnimationFrame(animate);controls.update();renderer.render(scene,cam);}
+animate();
+</script></body></html>

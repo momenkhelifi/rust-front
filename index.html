@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Rust Front — an RTS</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; overflow: hidden; background: #05070a;
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #dce6f0; user-select: none; -webkit-user-select: none;
+    overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+  }
+  #game { position: fixed; inset: 0; display: block; touch-action: none; }
+  button, .gbtn, .tbtn, .mbtn, .srow, .rbtn { touch-action: manipulation; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+  /* Top bar */
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    padding: 8px 14px;
+    background: linear-gradient(180deg, rgba(8,12,18,.92), rgba(8,12,18,.4));
+    border-bottom: 1px solid rgba(63,169,255,.18);
+    backdrop-filter: blur(6px);
+    font-size: 13px;
+  }
+  .stat { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+  .stat .label { color: #7a8fa3; font-size: 9px; text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
+  .stat .label .lshort { display: none; }
+  #credits { color: #ffd866; font-weight: 700; font-size: 16px; min-width: 40px; display: inline-block; }
+  #income { color: #5cff9d; font-weight: 600; font-size: 12px; }
+  #manpower { color: #7ab8ff; font-weight: 700; font-size: 16px; }
+  #ammo { color: #ffbf66; font-weight: 700; font-size: 16px; }
+  #army { color: #7ab8ff; font-weight: 600; font-size: 12px; }
+  #selinfo {
+    margin-left: auto; color: #a8b8c8; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; max-width: 48%;
+    font-size: 12px;
+  }
+  #hint {
+    position: absolute; bottom: 100px; right: 12px;
+    font-size: 10px; color: #6a7a8a; text-align: right; line-height: 1.5; max-width: 320px;
+  }
+
+  /* Bottom bar */
+  #bottombar {
+    position: absolute; bottom: 12px; left: 200px; right: 12px;
+    display: flex; gap: 10px; justify-content: center; pointer-events: none; flex-wrap: wrap;
+  }
+  .group {
+    background: rgba(10,16,24,.88); border: 1px solid rgba(63,169,255,.16);
+    border-radius: 10px; padding: 8px 10px 10px;
+    backdrop-filter: blur(4px);
+  }
+  .grouplabel {
+    font-size: 9px; letter-spacing: .14em; text-transform: uppercase;
+    color: #7a8fa3; margin-bottom: 6px; font-weight: 700;
+  }
+  .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+  #unitButtons { flex-wrap: wrap; }
+  .gbtn {
+    pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start;
+    gap: 1px; min-width: 80px; padding: 6px 20px 6px 10px; border-radius: 8px;
+    border: 1px solid rgba(63,169,255,.22); background: rgba(18,26,36,.9); color: #dce6f0;
+    cursor: pointer; position: relative; font-family: inherit; text-align: left; overflow: hidden;
+    transition: background .12s, border-color .12s;
+  }
+  .gbtn:hover { background: rgba(28,40,56,.95); border-color: rgba(63,169,255,.5); }
+  .gbtn .hot { position: absolute; top: 3px; right: 6px; font-size: 9px; color: #6a7a8a; }
+  .gbtn .bname { font-weight: 600; font-size: 12px; }
+  .gbtn .bicon { width: 14px; height: 9px; margin-right: 4px; vertical-align: -1px; border-radius: 1px; }
+  .gbtn .bcost { font-size: 10px; color: #ffd866; white-space: nowrap; }
+  .gbtn .bcost .bmp { font-style: normal; font-size: 9px; color: #7ab8ff; }
+  .gbtn .bsub { font-size: 10px; color: #8a9aaa; white-space: nowrap; }
+  .gbtn .bstatus { color: #5cff9d; font-size: 10px; }
+  .gbtn .bstatus:empty { display: none; }
+  .gbtn .bprog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(63,169,255,.12); display: none; }
+  .gbtn .bprog i { display: block; height: 100%; width: 0; background: #5cff9d; }
+  .gbtn.unaffordable { opacity: .38; }
+  .gbtn.active { border-color: #5cff9d; box-shadow: inset 0 0 0 1px rgba(92,255,157,.4); }
+  .gbtn.unavailable { display: none; }
+
+  /* Minimap */
+  #minimap {
+    position: absolute; left: 12px; bottom: 12px;
+    border: 1px solid rgba(63,169,255,.25); border-radius: 8px;
+    background: #060a10; pointer-events: auto; cursor: pointer; touch-action: none;
+    box-shadow: 0 4px 16px rgba(0,0,0,.5);
+  }
+
+  /* Zoom box */
+  #zoombox {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    padding: 8px 6px; border-radius: 10px; pointer-events: auto;
+    background: rgba(10,16,24,.88); border: 1px solid rgba(63,169,255,.16);
+    backdrop-filter: blur(4px);
+  }
+  #zoombox .zlabel { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: #7a8fa3; font-weight: 700; }
+  #zoomWrap { width: 26px; height: 140px; position: relative; }
+  #zoomSlider {
+    position: absolute; left: 50%; top: 50%;
+    width: 140px; height: 26px; margin: 0;
+    transform: translate(-50%,-50%) rotate(-90deg);
+    accent-color: #3fa9ff; touch-action: manipulation;
+  }
+
+  /* Goal bar */
+  #goalbar {
+    position: absolute; top: 52px; left: 50%; transform: translateX(-50%);
+    padding: 4px 14px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+    color: #c8d8e8; background: rgba(8,12,18,.78); border: 1px solid rgba(63,169,255,.2);
+    backdrop-filter: blur(4px);
+  }
+  #goalbar b { color: #ffd866; font-weight: 700; letter-spacing: .08em; margin-right: 6px; text-transform: uppercase; font-size: 9px; }
+
+  /* Toast */
+  #toast {
+    position: fixed; top: 88px; left: 50%; transform: translateX(-50%);
+    background: rgba(8,12,18,.94); border: 1px solid rgba(63,169,255,.3);
+    padding: 8px 16px; border-radius: 8px; font-size: 12px; pointer-events: none; z-index: 30;
+    opacity: 0; transition: opacity .25s; white-space: nowrap;
+    backdrop-filter: blur(6px);
+  }
+
+  /* Overlay */
+  #overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    background: rgba(4,6,10,.78); pointer-events: auto; backdrop-filter: blur(8px);
+  }
+  #overlay.hidden { display: none; }
+  #overlay h1 { font-size: 56px; margin: 0; letter-spacing: .12em; font-weight: 800; color: #e8f0f8; text-shadow: 0 0 30px rgba(63,169,255,.5); }
+  #overlay p { margin: 0; color: #9ab0c4; font-size: 14px; line-height: 1.6; white-space: pre-line; text-align: center; padding: 0 16px; max-width: 600px; }
+  #overlay button {
+    pointer-events: auto; font: inherit; font-size: 15px; font-weight: 600;
+    padding: 10px 26px; border-radius: 8px; border: 1px solid rgba(63,169,255,.4);
+    background: rgba(18,30,44,.9); color: #e8f0f8; cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  #overlay button:hover { background: rgba(28,44,64,.95); border-color: rgba(63,169,255,.7); }
+  #overlay button.ghost { background: rgba(12,20,30,.8); border-color: rgba(63,169,255,.25); color: #a8b8c8; }
+
+  .hidden { display: none !important; }
+
+  /* Top buttons */
+  #topbtns { display: flex; gap: 6px; pointer-events: auto; }
+  .tbtn {
+    pointer-events: auto; font: inherit; font-size: 11px; font-weight: 600;
+    padding: 5px 10px; border-radius: 7px; border: 1px solid rgba(63,169,255,.25);
+    background: rgba(18,26,36,.9); color: #c8d8e8; cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  .tbtn:hover { background: rgba(28,40,56,.95); border-color: rgba(63,169,255,.5); }
+  .tbtn.on { border-color: #5cff9d; color: #5cff9d; }
+
+  /* Main menu */
+  #menu {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    padding: 18px 14px; overflow-y: auto;
+    background: radial-gradient(ellipse at 50% 30%, rgba(12,24,40,.92), rgba(4,6,10,.98) 70%);
+  }
+  .mpanel { width: min(440px, 94vw); margin: auto; display: flex; flex-direction: column; gap: 10px; }
+  .mview { display: flex; flex-direction: column; gap: 10px; }
+  .mtitle {
+    font-size: 48px; font-weight: 800; letter-spacing: .12em; text-align: center; line-height: 1;
+    color: #e8f0f8; text-shadow: 0 0 30px rgba(63,169,255,.4);
+  }
+  .mtitle.small { font-size: 28px; letter-spacing: .16em; }
+  .msub { text-align: center; font-size: 10px; letter-spacing: .3em; color: #5a6a7a; margin: 4px 0 12px; text-transform: uppercase; }
+  .mheadersub { text-align: center; font-size: 12px; color: #8a9aaa; margin: -4px 0 2px; }
+  .mheadersub.mmore { margin: 4px 0 2px; color: #5cff9d; }
+  .mlist { display: flex; flex-direction: column; gap: 8px; }
+  .mbtn {
+    pointer-events: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    width: 100%; padding: 12px 16px; border-radius: 10px; border: 1px solid rgba(63,169,255,.2);
+    background: rgba(14,22,34,.9); color: #dce6f0; cursor: pointer; font-family: inherit; text-align: left;
+    transition: background .12s, border-color .12s;
+  }
+  .mbtn:hover { background: rgba(22,34,50,.95); border-color: rgba(63,169,255,.5); }
+  .mbtn .mname { font-size: 16px; font-weight: 700; }
+  .mbtn .mnote { font-size: 11px; color: #7a8a9a; line-height: 1.35; }
+  .mbtn.mprimary { border-color: rgba(92,255,157,.4); background: rgba(14,36,32,.9); }
+  .mbtn.mprimary:hover { background: rgba(20,50,44,.95); }
+  .mbtn.mprimary .mnote { color: #5cff9d; }
+  .mbtn[disabled] { opacity: .4; cursor: default; }
+  .mbtn[disabled]:hover { background: rgba(14,22,34,.9); border-color: rgba(63,169,255,.2); }
+  .mbtn.mdev { opacity: .7; }
+  .mbtn.mdev .mnote { color: #d9b25c; }
+  .mbtn.mback { align-items: center; margin-top: 4px; padding: 10px; }
+  .mbtn.mback .mname { font-size: 13px; }
+  .mbtn.mi-row { flex-direction: row; align-items: center; gap: 12px; }
+  .mi-flag { flex: none; width: 44px; height: 26px; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.2); }
+  .mi-flag svg { display: block; width: 100%; height: 100%; }
+  .mi-flag img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .mi-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: contain; display: block; }
+  .mi-icon-rect { border-radius: 3px; width: 40px; height: 27px; }
+  .mi-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .mi-desc { margin: 6px 4px 12px; font-size: 13px; line-height: 1.55; color: #a8b8c8; text-align: left; }
+  .mi-desc.hidden { display: none; }
+  #intelDetail .mlist .rnote, #intelSquad .sold .rnote, #intelWeapons .sold .rnote { font-size: 11.5px; line-height: 1.5; white-space: pre-line; }
+  #intelSquad .sold, #intelWeapons .sold { align-items: flex-start; }
+  #intelSquad .sold .rname, #intelWeapons .sold .rname { font-size: 13.5px; }
+  #intelWeapons .mheadersub { text-align: left; margin: 2px 4px; }
+  #intelWeapons .mheadersub:first-child { margin-top: 0; }
+  #intelDetail .rnote { font-size: 12px; line-height: 1.55; white-space: pre-line; }
+  #intelDetail .mlist .rnote { font-size: 12px; line-height: 1.55; white-space: pre-line; }
+
+  /* Rows */
+  .row {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid rgba(63,169,255,.18); background: rgba(12,20,30,.9);
+  }
+  .row.locked { opacity: .5; }
+  .row .rinfo { flex: 1; min-width: 0; }
+  .row .rname { font-size: 14px; font-weight: 700; }
+  .row .rnote { font-size: 11px; color: #7a8a9a; line-height: 1.4; }
+  .row .rbtn {
+    flex: none; font: inherit; font-size: 12px; font-weight: 700; padding: 8px 12px; border-radius: 7px;
+    border: 1px solid rgba(63,169,255,.4); background: rgba(18,30,44,.9); color: #dce6f0; cursor: pointer;
+    transition: background .12s;
+  }
+  .row .rbtn:hover { background: rgba(28,44,64,.95); }
+  .row .rbtn.danger { border-color: rgba(255,100,100,.4); color: #ff9999; background: rgba(50,18,18,.7); }
+
+  /* Settings rows */
+  .srow {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid rgba(63,169,255,.18); background: rgba(12,20,30,.9); cursor: pointer; pointer-events: auto;
+  }
+  .srow .sname { flex: 1; font-size: 14px; font-weight: 600; }
+  .srow .sval { flex: none; width: 40px; text-align: right; font-size: 12px; color: #ffd866; }
+  .srow input[type=range] { flex: none; width: 120px; accent-color: #3fa9ff; }
+  .srow input[type=checkbox] { flex: none; width: 18px; height: 18px; accent-color: #3fa9ff; }
+  .srow select, .srow input[type=date] {
+    flex: none; width: 150px; font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px;
+    border: 1px solid rgba(63,169,255,.3); background: rgba(14,22,34,.9); color: #dce6f0;
+  }
+  .srow select option:disabled { color: #5a6a7a; }
+  #matchInfo { margin-left: 8px; color: #7a8a9a; }
+
+  /* Responsive */
+  @media (max-width: 760px) {
+    .mtitle { font-size: 36px; }
+    .mtitle.small { font-size: 24px; }
+    .mbtn { padding: 10px 14px; }
+    .mbtn .mname { font-size: 15px; }
+    .srow input[type=range] { width: 90px; }
+    #topbtns { margin-left: auto; }
+    #topbar { gap: 8px; padding: 6px 8px; font-size: 12px; }
+    #bottombar { left: 8px; right: 54px; bottom: 160px; gap: 6px; flex-wrap: wrap; }
+    .group { padding: 4px 6px 6px; }
+    .buttons { gap: 5px; }
+    .gbtn { min-width: 0; padding: 7px 8px; flex: 1 1 0; }
+    .gbtn .hot { display: none; }
+    .gbtn .bname { font-size: 11px; }
+    .gbtn .bcost { font-size: 9px; }
+    .gbtn .bstatus { font-size: 9px; }
+    #minimap { width: 140px; height: 140px; left: 8px; bottom: 8px; }
+    #zoombox { right: 6px; padding: 6px 4px; }
+    #zoomWrap { height: 110px; }
+    #zoomSlider { width: 110px; }
+    #goalbar { top: 42px; font-size: 10px; padding: 3px 10px; }
+    #toast { top: 70px; font-size: 11px; white-space: normal; text-align: center; max-width: 90%; }
+    #hint { display: none; }
+    #credits, #manpower, #ammo { font-size: 14px; }
+    #credits { min-width: 0; }
+    #statIncome, #statArmy { display: none; }
+    .tbtn { padding: 6px 8px; font-size: 10px; min-height: 28px; }
+    #selinfo { display: none; }
+    .stat .label { font-size: 8px; letter-spacing: .04em; }
+  }
+
+  @media (max-height: 640px) {
+    .mtitle { font-size: 30px; }
+    .mtitle.small { font-size: 22px; }
+    .msub { margin: 2px 0 8px; }
+    .mbtn { padding: 8px 14px; }
+    .mbtn .mname { font-size: 14px; }
+    .mlist { gap: 6px; }
+  }
+
+  @media (max-width: 400px) {
+    #topbar { gap: 4px; padding: 6px 5px; }
+    #topbar .stat { gap: 3px; }
+    #topbar .stat .label .lfull { display: none; }
+    #topbar .stat .label .lshort { display: inline; }
+    .tbtn { padding: 6px 6px; font-size: 10px; min-height: 26px; }
+  }
+
+  .hint-touch { display: none; }
+  @media (pointer: coarse) {
+    #hint { bottom: auto; top: 78px; right: 10px; }
+    #hint .hint-desk { display: none; }
+    #hint .hint-touch { display: inline; }
+    .gbtn { min-height: 44px; }
+    .tbtn { min-height: 32px; }
+  }
+
+  @media (max-width: 760px) and (orientation: landscape) {
+    #minimap { width: 100px; height: 100px; }
+    #bottombar { bottom: 8px; left: 120px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div id="topbar">
+    <div class="stat"><span class="label">Money</span><span id="credits">0</span></div>
+    <div class="stat" id="statIncome"><span class="label">Income</span><span id="income">+0/s</span></div>
+    <div class="stat"><span class="label"><span class="lfull">Manpower</span><span class="lshort">MP</span></span><span id="manpower">0</span></div>
+    <div class="stat"><span class="label">Ammo</span><span id="ammo">0</span></div>
+    <div class="stat" id="statArmy"><span class="label">Army</span><span id="army">0/40</span></div>
+    <div id="selinfo">Nothing selected</div>
+    <div id="topbtns">
+      <button type="button" class="tbtn" id="pauseBtn">Pause</button>
+      <button type="button" class="tbtn" id="saveBtn">Save</button>
+      <button type="button" class="tbtn" id="menuBtn">Menu</button>
+    </div>
+  </div>
+  <div id="goalbar"><b>Goal</b>Explore the map<span id="matchInfo"></span></div>
+  <div id="bottombar" class="hidden"></div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div id="zoombox">
+    <span class="zlabel">Zoom</span>
+    <div id="zoomWrap"><input id="zoomSlider" type="range" min="0" max="1000" step="1" value="400" aria-label="Zoom"></div>
+  </div>
+  <div id="hint">
+    <span class="hint-desk">Left-drag: select · Right-click: move / attack · Ctrl + right-click: attack-move<br>1: Rifle Squad · 2: Engineer Squad · 3/4/5: Stryker ICV (M2HB / Mk 19 / M240B) · 6: MGS · 7: MCV · 8: ATGM · 9: Dragoon · Q or Ctrl+A: all squads · M: merge squads · V: split squads<br>Select HQ, right-click ground or a FOB: rally · F: FOB (an Engineer Squad builds it)<br>Supply trucks bring manpower and ammo to the HQ · ammo trucks feed FOBs<br>Units with no ammo go to an HQ or FOB to rearm<br>WASD or arrows: pan · Home: your HQ · Wheel: zoom · P: pause · Esc: cancel</span>
+    <span class="hint-touch">Tap: select · tap ground: move · tap enemy: attack · hold on ground: attack-move<br>All squads: select your army · Merge: join selected squads · Split: new squad from selected soldiers or half a squad · Reinforce: fill empty slots · Select HQ, then tap ground or a FOB: rally<br>Engineer Squad: tap the squad, tap FOB, then tap a farm. The squad builds the FOB there.<br>Trucks bring manpower and ammo · units with no ammo rearm at HQ or FOB<br>Drag: pan · Two fingers: box select and zoom · Right slider: zoom · Minimap: jump<br>Pause: Pause button · tap the screen to continue</span>
+  </div>
+  <div id="overlay" class="hidden">
+    <h1 id="overTitle">VICTORY</h1>
+    <p id="overText"></p>
+    <div class="obtns">
+      <button id="againBtn" type="button">Play again</button>
+      <button id="overMenuBtn" type="button" class="ghost">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="menu">
+  <div class="mpanel">
+    <div id="viewMain" class="mview">
+      <div class="mtitle">RUST FRONT</div>
+      <div class="msub">Command · Build · Conquer</div>
+      <div class="mlist">
+        <button type="button" class="mbtn mprimary" id="mContinue"><span class="mname">Continue</span><span class="mnote" id="mContinueNote">No saved game</span></button>
+        <button type="button" class="mbtn mdev" id="mMultiplayer"><span class="mname">Multiplayer</span><span class="mnote">Under development</span></button>
+        <button type="button" class="mbtn" id="mSkirmish"><span class="mname">Skirmishes</span><span class="mnote">Skirmish maps</span></button>
+        <button type="button" class="mbtn" id="mSaves"><span class="mname">Saves</span><span class="mnote">Load a saved game</span></button>
+        <button type="button" class="mbtn" id="mSettings"><span class="mname">Settings</span><span class="mnote">Pan, effects and sound</span></button>
+        <button type="button" class="mbtn" id="mHelp"><span class="mname">Help</span><span class="mnote">Controls and how to play</span></button>
+        <button type="button" class="mbtn" id="mIntel"><span class="mname">Military Intelligence</span><span class="mnote">Countries and their services</span></button>
+      </div>
+    </div>
+    <div id="viewSkirmish" class="mview hidden">
+      <div class="mtitle small">SKIRMISHES</div>
+      <div class="mheadersub">Skirmish maps</div>
+      <div id="skirmishList" class="mlist"></div>
+      <button type="button" class="mbtn mback" data-back><span class="mname">Back</span></button>
+    </div>
+    <div id="viewSetup" class="mview hidden">
+      <div class="mtitle small">BATTLE SETUP</div>
+      <div class="mheadersub">Skirmish · Test map</div>
+      <div class="mlist">
+        <label class="srow"><span class="sname">Your country</span><select id="setupPlayer"></select></label>
+        <label class="srow"><span class="sname">Enemy country</span><select id="setupEnemy"></select></label>
+      </div>
+      <button type="button" class="mbtn mprimary" id="setupStart"><span class="mname">Start battle</span><span class="mnote" id="setupStartNote"></span></button>
+      <button type="button" class="mbtn mback" data-back><span class="mname">Back</span></button>
+    </div>
+    <div id="viewIntel" class="mview hidden">
+      <div class="mtitle small">MILITARY INTELLIGENCE</div>
+      <div class="mheadersub" id="intelSub">Choose a country</div>
+      <div id="intelCountry" class="mlist">
+        <button type="button" class="mbtn mi-row" data-country="us">
+          <span class="mi-flag"><svg viewBox="0 0 60 36" aria-hidden="true">
+            <rect width="60" height="36" fill="#b22234"/>
+            <g fill="#fff"><rect y="2.77" width="60" height="2.77"/><rect y="8.31" width="60" height="2.77"/><rect y="13.85" width="60" height="2.77"/><rect y="19.38" width="60" height="2.77"/><rect y="24.92" width="60" height="2.77"/><rect y="30.46" width="60" height="2.77"/></g>
+            <rect width="26" height="19.38" fill="#3c3b6e"/>
+            <g fill="#fff"><circle cx="4" cy="3" r="1"/><circle cx="8" cy="3" r="1"/><circle cx="12" cy="3" r="1"/><circle cx="16" cy="3" r="1"/><circle cx="20" cy="3" r="1"/><circle cx="4" cy="7" r="1"/><circle cx="8" cy="7" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="16" cy="7" r="1"/><circle cx="20" cy="7" r="1"/><circle cx="4" cy="11" r="1"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="11" r="1"/><circle cx="16" cy="11" r="1"/><circle cx="20" cy="11" r="1"/><circle cx="4" cy="15" r="1"/><circle cx="8" cy="15" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="16" cy="15" r="1"/><circle cx="20" cy="15" r="1"/></g>
+          </svg></span>
+          <span class="mi-text"><span class="mname">United States</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="algeria">
+          <span class="mi-flag"><img src="flag-algeria.svg" alt="Algeria flag"></span>
+          <span class="mi-text"><span class="mname">Algeria</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="libya">
+          <span class="mi-flag"><img src="flag-libya.svg" alt="Libya flag"></span>
+          <span class="mi-text"><span class="mname">Libya</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="vietnam">
+          <span class="mi-flag"><img src="flag-vietnam.svg" alt="Vietnam flag"></span>
+          <span class="mi-text"><span class="mname">Vietnam</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="poland">
+          <span class="mi-flag"><img src="flag-poland.svg" alt="Poland flag"></span>
+          <span class="mi-text"><span class="mname">Poland</span><span class="mnote">2 services</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="iraq">
+          <span class="mi-flag"><img src="flag-iraq.svg" alt="Iraq flag"></span>
+          <span class="mi-text"><span class="mname">Iraq</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="syria">
+          <span class="mi-flag"><img src="flag-syria.svg" alt="Syria flag"></span>
+          <span class="mi-text"><span class="mname">Syria</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <button type="button" class="mbtn mi-row" data-country="indonesia">
+          <span class="mi-flag"><img src="flag-indonesia.svg" alt="Indonesia flag"></span>
+          <span class="mi-text"><span class="mname">Indonesia</span><span class="mnote">Coming soon</span></span>
+        </button>
+        <div class="mheadersub mmore">More countries are coming later</div>
+      </div>
+      <div id="intelService" class="mlist hidden"></div>
+      <div id="intelDetail" class="hidden">
+        <p class="mi-desc">The United States Army is the land branch of the U.S. Armed Forces. It began on 14 June 1775. Army soldiers serve on land, on foot and with vehicles. Their job is to protect the country, take ground and hold it. The Army also helps after floods, storms and other disasters, and it keeps the peace in other countries.</p>
+        <div class="mlist">
+          <button type="button" class="mbtn mi-row" data-squad="rifle"><img class="mi-icon mi-icon-rect" src="infantry-mark.png" alt="Infantry squad mark"><span class="mi-text"><span class="mname">Infantry Squad</span><span class="mnote">Tap to see the soldiers in the squad</span></span></button>
+          <button type="button" class="mbtn mi-row" data-squad="engineer"><img class="mi-icon mi-icon-rect" src="engineer-mark.png" alt="Engineer squad mark"><span class="mi-text"><span class="mname">Engineer Squad</span><span class="mnote">Tap to see the soldiers in the squad</span></span></button>
+        </div>
+      </div>
+      <div id="intelSquad" class="hidden">
+        <div id="intelSquadList" class="mlist"></div>
+      </div>
+      <div id="intelWeapons" class="hidden">
+        <div id="intelWeaponsList" class="mlist"></div>
+      </div>
+      <button type="button" class="mbtn mback" data-back><span class="mname">Back</span></button>
+    </div>
+    <div id="viewSaves" class="mview hidden">
+      <div class="mtitle small" id="savesTitle">SAVES</div>
+      <div class="mheadersub" id="savesSub">Pick a save to load</div>
+      <div id="savesList" class="mlist"></div>
+      <button type="button" class="mbtn mback" data-back><span class="mname">Back</span></button>
+    </div>
+    <div id="viewSettings" class="mview hidden">
+      <div class="mtitle small">SETTINGS</div>
+      <div class="mlist">
+        <label class="srow"><span class="sname">Sensitivity</span><input id="setPan" type="range" min="1" max="1000" step="1" value="1"><b class="sval" id="setPanVal">1.0×</b></label>
+        <label class="srow"><span class="sname">Invert pan</span><input id="setInvertPan" type="checkbox"></label>
+        <label class="srow"><span class="sname">Effects</span><input id="setEffects" type="checkbox"></label>
+        <label class="srow"><span class="sname">Health bars</span><input id="setBars" type="checkbox"></label>
+        <label class="srow"><span class="sname">Sound</span><input id="setSound" type="checkbox"></label>
+      </div>
+      <button type="button" class="mbtn mback" data-back><span class="mname">Back</span></button>
+    </div>
+    <div id="viewHelp" class="mview hidden">
+      <div class="mtitle small">HELP</div>
+      <div class="mheadersub">How to play</div>
+      <div class="mlist">
+        <div class="row"><div class="rinfo"><div class="rname">Build units</div><div class="rnote">Tap Rifle Squad (1), Engineer Squad (2), Stryker M2HB (3), Stryker Mk 19 (4), Stryker M240B (5), Stryker MGS (6), Stryker MCV (7), Stryker ATGM (8) or Stryker Dragoon (9). A new unit enters from the south map edge and walks to your rally point. You can have 2 Engineer Squads.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Merge squads</div><div class="rnote">Select two or more squads of the same type that stand close together, then tap Merge or press M. Men move into the empty places of the largest squad. A squad with no men left leaves the map.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Split squads</div><div class="rnote">Select soldiers from one or more squads of the same type, then tap Split or press V. The selected soldiers make a new squad. Each man keeps his role, body parts and ammo. Or select one or more squads and tap Split to cut each squad in half. A mortar stays with the first squad.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Reinforce</div><div class="rnote">Select a squad with empty slots, then tap Reinforce or press R. New men fill the empty slots. Each man costs 1 MP. The squad stays where it is.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Set the rally point</div><div class="rnote">Select the HQ, then tap the ground or a FOB. New squads go there.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Supply</div><div class="rnote">The HQ and each FOB give money. Supply trucks bring manpower and ammo to the HQ. Ammo trucks load the FOBs.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Ammo</div><div class="rnote">A squad with no ammo walks to the HQ or a FOB to rearm. Soldiers do not fire without ammo.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Shooting</div><div class="rnote">A bullet can miss. A soldier hits less often at long range, under fire, with a hurt arm, or when the target moves or stands behind a tree or rock. A missed bullet does no damage. Grenades and mortar rounds always land near the target.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Reloads</div><div class="rnote">Each weapon has a magazine. A soldier fires his magazine empty, then stops to reload for a few seconds. A small amber bar above him shows the reload. A reload takes one magazine from his spare ammo. When he has no spare ammo, he cannot fire and goes to rearm.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Weapons</div><div class="rnote">Each gun shows its caliber and stats. The MSBS Grot C16 uses 5.56×45mm NATO. It fires 700–900 rounds per minute from a 30-round magazine. Its effective range is 500–800 m and its muzzle velocity is 890 m/s. The MSBS Grot 762N uses 7.62×51mm NATO. It is semi-automatic and has a 20-round magazine. Its effective range is 900–1000 m, its maximum range is 1200 m and its muzzle velocity is 840 m/s. The UKM-2000P machine gun uses 7.62×51mm NATO. It fires 700–850 rounds per minute (practical 250) from a 200-round belt. Its effective range is 1500 m and its muzzle velocity is 840 m/s. The Carl-Gustaf M4 84 mm recoilless rifle has a muzzle velocity of 254 m/s and an effective range of 700 m. Its arming distance is 5–8 m. The M72 EC Mk 1 is a single-use 66 mm rocket launcher. It fires one rocket. Its muzzle velocity is 200 m/s, its effective range is 20–350 m and its maximum range is 1200 m. The GPBO-40 grenade launcher uses 40×46mm LV. It fires 5–7 rounds per minute, its maximum range is 430 m, its muzzle velocity is 82 m/s and its lethal radius is 5 m. A gun must pierce the armor of a target to do damage. The HQ has 6 mm armor and the FOB has 3 mm armor. The full list is in Intel, then Weapons & Vehicles.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Wounds and bleeding</div><div class="rnote">A hurt body part bleeds. A bleeding part gets worse over time until it reaches its limit and breaks. A broken arm or leg stops the bleeding of that part. Head or torso bleeding can kill. A bleeding wound also costs blood: heavy blood loss kills a soldier even when no vital part is broken. A soldier with no target, no enemy in sight and no recent hit stops to bandage his wounds. The aid takes 6 s and uses one field dressing. Each soldier has 2 dressings. A free squadmate with a dressing and no enemy in sight helps: the aid takes 4 s. A pulsing red ring shows bleeding. A green ring shows field aid. Soldier info shows Bleeding or First aid.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Suppression and morale</div><div class="rnote">Rounds that land close to a soldier make him keep his head down. Many near rounds, and more from automatic fire, pin him. A pinned soldier shoots less often, moves slower and does not move up to his target. A squad with half or more of its men pinned holds its ground. A squad that has lost half or more of its men falls back away from the enemy for 12 s. It takes no new target while it falls back. A new order cancels the fallback. Soldier info shows Pinned or Falling back.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">FOB</div><div class="rnote">Engineer Squads build FOBs. Select an Engineer Squad, tap FOB or press F, then tap a farm. Yellow marks show where a FOB can go. The squad walks there and builds it in 20 s. A FOB costs 250 money. If you move the squad, the build stops and you get the money back. You can have 5 FOBs.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Win the mission</div><div class="rnote">Destroy the enemy HQ. If the enemy destroys your HQ, you lose.</div></div></div>
+      </div>
+      <div class="row"><div class="rinfo"><div class="rname">Engineer Squad</div><div class="rnote">Nine soldiers in two fire teams: one Squad Leader, two Team Leaders, two automatic riflemen, two grenadiers and two combat engineers. They carry M4A1 carbines, M249 SAW and M320 launchers. Their guns are a little weaker than a Rifle Squad. They build FOBs and they are marked with a yellow dot at far zoom. They do not repair, and they lay no mines.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Soldiers</div><div class="rnote">Tap a single soldier to select him. Give him his own move or attack order. He acts as his own sub-unit while he stays in his squad.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Squad roles</div><div class="rnote">U.S. Army Infantry Rifle Squad (11B): nine men in two fire teams. One Squad Leader, two Team Leaders, two automatic riflemen, two grenadiers and two riflemen. Leaders and riflemen carry the M7 rifle with the M157 optic and suppressor. Automatic riflemen carry the M250 automatic rifle with the M157 optic and suppressor; they fire fast and suppress, but do less damage at long range. Grenadiers carry the M7 with the M320 grenade launcher and do area damage to close enemy soldiers. Tap a soldier to see his weapon.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Body parts</div><div class="rnote">Infantry do not use hit points. Each soldier has six body parts: head, torso, two arms and two legs. Each hit hurts one part. More hits break it. A broken head or torso kills the soldier. A broken arm stops his fire. A broken leg slows him down. A hurt arm or leg slows him a little. An amber mark on a soldier shows a hurt part. A red mark shows a broken part. Vehicle crews use hit points.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Mortar teams</div><div class="rnote">A mortar team is an infantry squad with a mortar. Stop the squad to set up the mortar. The gunner fires it. When the squad moves, it packs the mortar and carries it. Select a mortar squad and tap Leave mortar (or press L) to leave the mortar on the ground. The squad then fights on foot like a rifle squad. To use the mortar again, move a mortar squad of the same type next to the left mortar and tap Take mortar.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Cover and retreat</div><div class="rnote">Soldiers seek cover behind trees, rocks and buildings when they take fire. A soldier with a hurt head or torso pulls back instead of pushing forward. Squads spread out so men do not cluster.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Stryker ICV</div><div class="rnote">Stryker vehicles: ICV M2HB (3), ICV Mk 19 (4), ICV M240B (5), MGS 105 mm (6), MCV 120 mm mortar (7), ATGM TOW (8) and Dragoon 30 mm (9). The hull stops most rifle and machine-gun fire; grenades hurt it. Each vehicle is one unit and cannot merge. It carries no soldiers in this game.</div></div></div>
+      <div class="mheadersub">Controls</div>
+      <div class="mlist">
+        <div class="row"><div class="rinfo"><div class="rname">Keyboard and mouse</div><div class="rnote">Left-drag: select. Right-click: move or attack. Ctrl + right-click on the ground: attack-move. Select the HQ, right-click ground or a FOB: rally. 1: Rifle Squad. 2: Engineer Squad. 3: Stryker M2HB. 4: Stryker Mk 19. 5: Stryker M240B. 6: Stryker MGS. 7: Stryker MCV. 8: Stryker ATGM. 9: Stryker Dragoon. Q or Ctrl+A: all squads. M: merge selected squads. V: split selected squads or soldiers. WASD or arrows: pan. Home: jump to your HQ. Wheel: zoom. P: pause. Esc: cancel. Shift + FOB: place more than one.</div></div></div>
+        <div class="row"><div class="rinfo"><div class="rname">Touch</div><div class="rnote">Tap: select. Tap ground: move. Tap enemy: attack. Hold a finger on the ground: attack-move. All squads button: select your army. Merge button: join selected squads that stand close together. Split button: make a new squad from the selected soldiers, or cut a squad in half. Reinforce button: fill empty slots in a selected squad. Drag: pan. Two fingers: box select and zoom. Right slider: zoom. Minimap: jump. Pause button: pause the game. Tap the Pause button again, or tap the screen, to continue.</div></div></div>
+      </div>
+      <button type="button" class="mbtn mback" data-back><span class="mname">Back</span></button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="game.js?v=191"></script>
+</body>
+</html>

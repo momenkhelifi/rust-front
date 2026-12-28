@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Białystok 3D Terrain</title>
+<style>
+  body { margin:0; overflow:hidden; background:#070a0d; font-family:sans-serif; color:#fff; }
+  #info { position:fixed; top:10px; left:10px; background:rgba(0,0,0,0.6); padding:8px 12px; border-radius:6px; font-size:13px; }
+</style>
+</head>
+<body>
+<div id="info">Białystok, Poland - 3D terrain (Copernicus DEM GLO-30 + Esri World Imagery)</div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070a0d);
+scene.fog = new THREE.Fog(0x070a0d, 4, 12);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth/window.innerHeight, 0.01, 100);
+camera.position.set(0, 2, 3);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(window.devicePixelRatio);
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const hemi = new THREE.HemisphereLight(0x9bb8d8, 0x1a2a18, 0.7);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2d0, 1.2);
+sun.position.set(2, 4, 2);
+scene.add(sun);
+
+const loader = new GLTFLoader();
+loader.load('bialystok_terrain.glb', (gltf) => {
+  const model = gltf.scene;
+  // Center and scale
+  const box = new THREE.Box3().setFromObject(model);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const scale = 2 / Math.max(size.x, size.z);
+  model.scale.setScalar(scale);
+  model.position.sub(center.multiplyScalar(scale));
+  scene.add(model);
+  console.log('loaded', size);
+}, undefined, (err) => console.error('load error', err));
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
